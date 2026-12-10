@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+
 ### Changed
 
 - **Breaking: function-tool denials raise `BudgetExceededError`.** The Agents
@@ -169,7 +171,8 @@ Initial public release of the Cycles integration for the OpenAI Agents SDK.
 - Fail-open / fail-closed error handling on transport errors, HTTP errors, and
   `DENY` decisions.
 
-[Unreleased]: https://github.com/runcycles/cycles-openai-agents/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/runcycles/cycles-openai-agents/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/runcycles/cycles-openai-agents/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/runcycles/cycles-openai-agents/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/runcycles/cycles-openai-agents/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/runcycles/cycles-openai-agents/compare/v0.2.0...v0.2.1

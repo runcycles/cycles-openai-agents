@@ -146,7 +146,7 @@ except BudgetExceededError as e:
 
 ## Guardrail (pre-run check)
 
-`cycles_budget_guardrail` returns an `InputGuardrail` that calls `/v1/decide` before the agent starts. If the tenant is suspended or budget is exhausted, the guardrail trips and the agent never runs — zero tokens consumed:
+`cycles_budget_guardrail` returns an `InputGuardrail` that calls `/v1/decide` before the agent starts. If the tenant is suspended or budget is exhausted, the guardrail trips and the agent never runs — zero tokens consumed. The guardrail is blocking (`run_in_parallel=False`), so the SDK waits for the decision before the first model call; pass `run_in_parallel=True` to trade that guarantee for lower latency:
 
 ```python
 from runcycles_openai_agents import cycles_budget_guardrail

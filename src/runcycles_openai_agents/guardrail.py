@@ -33,11 +33,18 @@ def cycles_budget_guardrail(
     estimate: int = 0,
     unit: Unit = Unit.USD_MICROCENTS,
     fail_open: bool = True,
+    run_in_parallel: bool = False,
 ) -> InputGuardrail[Any]:
     """Return an :class:`InputGuardrail` that calls ``/v1/decide`` before the agent runs.
 
     If the decision is ``DENY`` the guardrail trips and the agent never starts
     (zero tokens consumed).
+
+    The guardrail is blocking by default (``run_in_parallel=False``): the SDK
+    waits for ``/v1/decide`` before the agent's first model call. Pass
+    ``run_in_parallel=True`` to overlap the check with that call for lower
+    latency; a ``DENY`` then cancels the run, but the first model call may
+    already have started and consumed tokens.
 
     Example::
 
@@ -101,4 +108,4 @@ def cycles_budget_guardrail(
             tripwire_triggered=True,
         )
 
-    return InputGuardrail(guardrail_function=_check, name="cycles_budget")
+    return InputGuardrail(guardrail_function=_check, name="cycles_budget", run_in_parallel=run_in_parallel)

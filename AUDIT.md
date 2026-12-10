@@ -1,5 +1,20 @@
 # Cycles OpenAI Agents SDK Integration — Audit
 
+## 2026-12-09 — blocking pre-run guardrail
+
+`cycles_budget_guardrail` documented "zero tokens consumed" on `DENY`, but it
+returned an `InputGuardrail` with the SDK default `run_in_parallel=True`, so the
+first model call could start while `/v1/decide` was pending. The guardrail now
+sets `run_in_parallel=False` by default, with a `run_in_parallel` parameter to
+opt back in. The declared `openai-agents>=0.1.0` floor was also wrong:
+`InputGuardrail.run_in_parallel` first appears in 0.6.0, `AgentHookContext`
+(imported by `hooks.py`) in 0.6.5, and the full suite, run in a clean
+Python 3.12 container with `openai==2.30.0` pinned, fails 3 streamed-run
+cleanup tests on 0.6.5 and 0.7.0 and passes all 144 on 0.8.0, 0.10.0 and
+0.13.2. The floor moves to `>=0.8.0`. New tests cover the default, the opt-in, and an
+end-to-end `Runner.run` where a delayed `DENY` must leave the model uncalled;
+that test fails with `run_in_parallel=True`. No Cycles wire-contract change.
+
 ## 2026-11-23 — Dependency review
 
 PR #72 updates the Scorecard workflow to `ossf/scorecard-action` v2.6.0. Its pinned commit (`23f22cd`) matches the upstream release tag.

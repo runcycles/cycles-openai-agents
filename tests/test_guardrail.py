@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from runcycles import Unit
 
 from runcycles_openai_agents.guardrail import cycles_budget_guardrail
@@ -123,3 +125,42 @@ class TestCyclesBudgetGuardrail:
         call_args = mock_client.decide.call_args[0][0]
         assert call_args.subject.workspace == "prod"
         assert call_args.subject.app == "chat"
+
+
+class TestGuardrailBlocking:
+    async def test_blocking_by_default(self, mock_client: AsyncMock) -> None:
+        g = cycles_budget_guardrail(client=mock_client, tenant="t")
+        assert g.run_in_parallel is False
+
+    async def test_parallel_opt_in(self, mock_client: AsyncMock) -> None:
+        g = cycles_budget_guardrail(client=mock_client, tenant="t", run_in_parallel=True)
+        assert g.run_in_parallel is True
+
+    async def test_deny_prevents_first_model_call(self, mock_client: AsyncMock) -> None:
+        from agents import Agent, InputGuardrailTripwireTriggered, Runner
+        from agents.models.interface import Model
+
+        model_calls = 0
+
+        class _CountingModel(Model):
+            async def get_response(self, *args: object, **kwargs: object) -> object:
+                nonlocal model_calls
+                model_calls += 1
+                raise AssertionError("model must not be called after a DENY")
+
+            def stream_response(self, *args: object, **kwargs: object) -> object:
+                raise NotImplementedError
+
+        async def _slow_deny(*args: object, **kwargs: object) -> object:
+            # Give a parallel model call every chance to start first.
+            await asyncio.sleep(0.05)
+            return make_deny_response("budget_exhausted")
+
+        mock_client.decide.side_effect = _slow_deny
+        guardrail = cycles_budget_guardrail(client=mock_client, tenant="t")
+        agent = Agent(name="a", model=_CountingModel(), input_guardrails=[guardrail])
+
+        with pytest.raises(InputGuardrailTripwireTriggered):
+            await Runner.run(agent, input="hello")
+
+        assert model_calls == 0

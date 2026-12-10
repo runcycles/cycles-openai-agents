@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`cycles_budget_guardrail` is now blocking by default.** It returns an
+  `InputGuardrail` with `run_in_parallel=False`, so the SDK waits for
+  `/v1/decide` before the agent's first model call and a `DENY` consumes no
+  tokens. Previously the SDK default (`True`) ran the check alongside the first
+  model call, which could start and spend tokens before the denial arrived.
+  New `run_in_parallel` parameter restores the old behavior when set to `True`.
+- Minimum `openai-agents` raised from `0.1.0` to `0.8.0`. The old floor was
+  never installable in practice: the hooks import `AgentHookContext` (first
+  exported in 0.6.5), the guardrail needs `InputGuardrail.run_in_parallel`
+  (0.6.0), and the streamed-run cleanup tests fail before 0.8.0.
+
 ## [0.3.0] - 2026-07-27
 
 ### Breaking Changes

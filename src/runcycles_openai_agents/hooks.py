@@ -13,6 +13,7 @@ from time import monotonic
 from typing import Any, Literal, TypeVar
 
 from agents import Agent, AgentHookContext, ModelResponse, RunContextWrapper, RunHooks, Runner, RunResultStreaming, Tool
+from agents.exceptions import UserError
 from agents.items import TResponseInputItem
 from agents.tracing import get_current_span, get_current_trace
 from runcycles import (
@@ -54,6 +55,17 @@ _active_run_id: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "cycles_openai_agents_run_id",
     default=None,
 )
+
+
+def _unwrapped_budget_error(exc: BaseException) -> BudgetExceededError | None:
+    """Return the ``BudgetExceededError`` a function-tool denial was wrapped in.
+
+    The SDK runs function-tool hooks inside its tool runner, which re-raises
+    any non-SDK exception as ``UserError`` with the original as ``__cause__``.
+    """
+    if isinstance(exc, UserError) and isinstance(exc.__cause__, BudgetExceededError):
+        return exc.__cause__
+    return None
 
 
 class CyclesRunResultStreaming:
@@ -108,6 +120,9 @@ class CyclesRunResultStreaming:
             raise
         except BaseException as exc:
             reason = f"agent_run_failed:{type(exc).__name__}"
+            budget_error = _unwrapped_budget_error(exc)
+            if budget_error is not None:
+                raise budget_error from None
             raise
         else:
             reason = (
@@ -267,6 +282,10 @@ class CyclesRunHooks(RunHooks[TContext]):
         The OpenAI Agents SDK does not expose a general error hook, so this method
         wraps ``Runner.run`` at its finalization boundary. Callers may supply an
         application run ID for stable operation correlation.
+
+        A budget denial raises ``BudgetExceededError`` whether it came from an
+        LLM call or a function tool: the SDK's ``UserError`` wrapper around a
+        tool denial is removed.
         """
         if "hooks" in runner_kwargs:
             raise ValueError("CyclesRunHooks.run() manages the hooks argument")
@@ -281,6 +300,9 @@ class CyclesRunHooks(RunHooks[TContext]):
         except BaseException as exc:
             reason = f"agent_run_failed:{type(exc).__name__}"
             await self.release_pending(reason, run_id=effective_run_id)
+            budget_error = _unwrapped_budget_error(exc)
+            if budget_error is not None:
+                raise budget_error from None
             raise
         finally:
             self._tracker.forget_run(effective_run_id)

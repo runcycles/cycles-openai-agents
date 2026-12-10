@@ -1,6 +1,6 @@
 # Cycles OpenAI Agents SDK Integration — Audit
 
-## 2026-12-09 — blocking pre-run guardrail
+## 2026-12-09 — blocking pre-run guardrail (released in 0.4.0)
 
 `cycles_budget_guardrail` documented "zero tokens consumed" on `DENY`, but it
 returned an `InputGuardrail` with the SDK default `run_in_parallel=True`, so the

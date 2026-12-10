@@ -1,6 +1,6 @@
 # Cycles OpenAI Agents SDK Integration — Audit
 
-## 2026-12-10 — unwrap function-tool denials (unreleased, breaking)
+## 2026-12-10 — unwrap function-tool denials (0.5.0, breaking)
 
 The SDK calls `on_tool_start` for function tools inside its tool runner
 (`run_internal/tool_execution.py`), which re-raises any exception that isn't an

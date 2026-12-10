@@ -132,7 +132,7 @@ The OpenAI Agents SDK does not expose a general `RunHooks.on_error` callback. If
 
 Commit failures are isolated from later operations. A reservation leaves active start/end correlation before its commit is attempted: ordinary client rejections are released immediately, already-finalized and idempotency-mismatch responses are retired without an unsafe release, and exhausted ambiguous failures remain available only for run cleanup. A later LLM or tool completion therefore cannot accidentally reuse the failed reservation or attach new usage metrics to it.
 
-When budget is denied, the hooks raise `BudgetExceededError`:
+When budget is denied, the hooks raise `BudgetExceededError`. The SDK runs function-tool hooks inside its tool runner, which wraps ordinary (non-SDK) exceptions in `agents.exceptions.UserError`; since 0.5.0, `hooks.run()` and `hooks.run_streamed()`'s `stream_events()` remove that wrapper, so a function-tool denial reaches you as `BudgetExceededError` too. With bare `Runner.run(..., hooks=hooks)` it still arrives as `UserError` with the `BudgetExceededError` as `__cause__`:
 
 ```python
 from runcycles import BudgetExceededError

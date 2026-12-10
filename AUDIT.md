@@ -1,5 +1,22 @@
 # Cycles OpenAI Agents SDK Integration — Audit
 
+## 2026-12-10 — unwrap function-tool denials (unreleased, breaking)
+
+The SDK calls `on_tool_start` for function tools inside its tool runner
+(`run_internal/tool_execution.py`), which re-raises any exception that isn't an
+`AgentsException` as `UserError(...) from e`. A tool reservation denial
+therefore reached callers of `hooks.run()` as `UserError`, while an LLM-call
+denial and shell/computer/apply-patch tool denials (whose hooks run outside
+that `try`) arrived as `BudgetExceededError`. `run()` and the streaming
+wrapper's `stream_events()` now re-raise `exc.__cause__` when the exception is
+a `UserError` caused by a `BudgetExceededError`, after `release_pending` runs
+and with `from None` so the traceback shows the denial. Other `UserError`s and
+bare `Runner.run` are untouched. Tests: a function-tool denial through `run()`
+(tool body never runs), a non-budget `UserError` kept, a nested agent via
+`hooks.run()` in a `failure_error_function=None` tool, and `stream_events()`
+both ways; the three unwrap tests fail against the previous source. Changing
+the exception type callers see is breaking, so this is a minor release.
+
 ## 2026-12-09 — blocking pre-run guardrail (released in 0.4.0)
 
 `cycles_budget_guardrail` documented "zero tokens consumed" on `DENY`, but it

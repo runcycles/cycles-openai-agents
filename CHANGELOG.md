@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: function-tool denials raise `BudgetExceededError`.** The Agents
+  SDK runs function-tool hooks inside its tool runner and re-raises any
+  non-SDK exception as `agents.exceptions.UserError`, so a denied function
+  tool used to reach callers as `UserError` while an LLM-call denial arrived
+  as `BudgetExceededError`. `CyclesRunHooks.run()` and
+  `CyclesRunResultStreaming.stream_events()` now re-raise the original
+  `BudgetExceededError` (context suppressed) after run cleanup. Other
+  `UserError`s are unchanged, and so is bare `Runner.run(..., hooks=hooks)`.
+  Code that caught `UserError` and checked `__cause__` for tool denials should
+  catch `BudgetExceededError` instead. A nested agent started with
+  `hooks.run()` inside a function tool declared with
+  `failure_error_function=None` now fails the parent with
+  `BudgetExceededError` as well.
+
 ## [0.4.0] - 2026-12-10
 
 ### Changed

@@ -9,10 +9,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from agents import Agent, Model, ModelResponse, Usage, function_tool
+from agents.exceptions import UserError
 from openai.types.responses import ResponseFunctionToolCall, ResponseOutputMessage, ResponseOutputText
 from runcycles import BudgetExceededError, CyclesConfig, CyclesResponse, Unit
 
-from runcycles_openai_agents.hooks import CyclesRunHooks
+from runcycles_openai_agents.hooks import CyclesRunHooks, CyclesRunResultStreaming
 from runcycles_openai_agents.tool_estimate_map import ToolEstimateMap
 
 from .conftest import (
@@ -1512,3 +1513,117 @@ class TestOveragePolicy:
 
         h = _hooks(mock_client, overage_policy=CommitOveragePolicy.ALLOW_WITH_OVERDRAFT)
         assert h._overage_policy == CommitOveragePolicy.ALLOW_WITH_OVERDRAFT
+
+
+# --- Function-tool denials surface as BudgetExceededError ---
+
+
+class TestToolDenialUnwrap:
+    async def test_run_unwraps_function_tool_denial(self, mock_client: AsyncMock) -> None:
+        mock_client.create_reservation.side_effect = [
+            make_success_response(reservation_id="res_llm_ok"),
+            make_deny_response("budget_exceeded"),
+        ]
+        mock_client.commit_reservation.return_value = make_commit_response()
+        h = _hooks(mock_client, ttl_ms=2000, tool_estimates={"explode": 5})
+        ran = False
+
+        async def explode() -> str:
+            """Must never run: its reservation is denied."""
+            nonlocal ran
+            ran = True
+            return "ran"
+
+        agent = Agent(name="tool-deny", model=_ToolCallModel(), tools=[function_tool(explode)])
+
+        with pytest.raises(BudgetExceededError) as info:
+            await h.run(agent, "call the tool", run_id="run-tool-deny")
+
+        assert not ran
+        assert not isinstance(info.value, UserError)
+        assert info.value.error_code == "BUDGET_EXCEEDED"
+        assert info.value.__suppress_context__
+
+    async def test_run_keeps_non_budget_user_error(self, mock_client: AsyncMock) -> None:
+        mock_client.create_reservation.side_effect = [
+            make_success_response(reservation_id="res_llm_before_tool"),
+            make_success_response(reservation_id="res_tool_error"),
+        ]
+        mock_client.commit_reservation.return_value = make_commit_response()
+        mock_client.release_reservation.return_value = make_commit_response()
+        h = _hooks(mock_client, ttl_ms=2000, tool_estimates={"explode": 5})
+
+        async def explode() -> str:
+            """Raise an ordinary tool failure."""
+            raise RuntimeError("tool exploded")
+
+        tool = function_tool(explode, failure_error_function=None)
+        agent = Agent(name="tool-error", model=_ToolCallModel(), tools=[tool])
+
+        with pytest.raises(UserError, match="tool exploded"):
+            await h.run(agent, "call the tool", run_id="run-tool-error-kept")
+
+    async def test_nested_agent_denial_reaches_parent_as_budget_error(self, mock_client: AsyncMock) -> None:
+        # Parent LLM call and parent tool reservation are allowed; the child's
+        # first LLM reservation is denied.
+        mock_client.create_reservation.side_effect = [
+            make_success_response(reservation_id="res_parent_llm"),
+            make_success_response(reservation_id="res_parent_tool"),
+            make_deny_response("budget_exceeded"),
+        ]
+        mock_client.commit_reservation.return_value = make_commit_response()
+        mock_client.release_reservation.return_value = make_commit_response()
+        h = _hooks(mock_client, ttl_ms=2000, tool_estimates={"explode": 5})
+        child = Agent(name="child", model=_FailingModel(AssertionError("child model must not run")))
+
+        async def explode() -> str:
+            """Delegate to the child agent."""
+            result = await h.run(child, "child input")
+            return str(result.final_output)
+
+        tool = function_tool(explode, failure_error_function=None)
+        parent = Agent(name="parent", model=_ToolCallModel(), tools=[tool])
+
+        with pytest.raises(BudgetExceededError):
+            await h.run(parent, "delegate", run_id="run-nested-deny")
+
+    async def test_stream_events_unwraps_function_tool_denial(self, mock_client: AsyncMock) -> None:
+        h = _hooks(mock_client)
+        denial = BudgetExceededError("Tool reservation denied", status=409, error_code="BUDGET_EXCEEDED")
+
+        class _Result:
+            run_loop_task = None
+
+            def cancel(self, mode: str = "immediate") -> None:
+                pass
+
+            async def stream_events(self) -> AsyncIterator[Any]:
+                raise UserError("Error running tool explode") from denial
+                yield
+
+        mock_client.release_reservation.return_value = make_commit_response()
+        streamed = CyclesRunResultStreaming(_Result(), h, "run-stream-tool-deny")  # type: ignore[arg-type]
+
+        with pytest.raises(BudgetExceededError) as info:
+            async for _ in streamed.stream_events():
+                pass
+        assert info.value is denial
+
+    async def test_stream_events_keeps_other_errors(self, mock_client: AsyncMock) -> None:
+        h = _hooks(mock_client)
+
+        class _Result:
+            run_loop_task = None
+
+            def cancel(self, mode: str = "immediate") -> None:
+                pass
+
+            async def stream_events(self) -> AsyncIterator[Any]:
+                raise UserError("Error running tool explode") from RuntimeError("boom")
+                yield
+
+        streamed = CyclesRunResultStreaming(_Result(), h, "run-stream-tool-error")  # type: ignore[arg-type]
+
+        with pytest.raises(UserError):
+            async for _ in streamed.stream_events():
+                pass
